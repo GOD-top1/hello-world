@@ -1,0 +1,761 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>过家家 · 和 D老师</title>
+<style>
+  *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none;}
+  html,body{height:100%;background:#120c1c;overflow:hidden;color:#f0e6f5;
+    font-family:-apple-system,"PingFang SC","Noto Sans SC",sans-serif;
+    display:flex;align-items:center;justify-content:center;}
+  #app{width:100%;max-width:440px;height:100%;display:flex;flex-direction:column;gap:6px;padding:8px;}
+  #hud{display:flex;justify-content:space-between;font-size:11px;color:#c0a8d0;}
+  #hud b{color:#ffd6ea;}
+  .bar{display:flex;gap:6px;}
+  .stat{flex:1;}
+  .stat span{font-size:9px;color:#a08cb8;}
+  .track{height:7px;background:#2a1f38;border-radius:6px;overflow:hidden;margin-top:2px;}
+  .fill{height:100%;width:60%;border-radius:6px;transition:width .3s;}
+  #stage{position:relative;flex:1;min-height:0;border-radius:18px;overflow:hidden;
+    background:linear-gradient(#2a1f3a,#1d1628);
+    box-shadow:inset 0 0 60px rgba(120,80,180,.25), 0 6px 24px rgba(0,0,0,.5);
+    border:1px solid rgba(160,120,220,.18);}
+  #room{position:absolute;inset:0;}
+  #d{position:absolute;bottom:0;left:50%;transform:translateX(-50%);
+    image-rendering:pixelated;image-rendering:crisp-edges;
+    transition:left 1.4s ease-in-out, transform .25s;
+    touch-action:none;cursor:grab;}
+  #d.dragging{transition:none;cursor:grabbing;filter:drop-shadow(0 0 6px rgba(160,120,255,.8));}
+  #cv{image-rendering:pixelated;image-rendering:crisp-edges;max-height:100%;}
+  #bubble{position:absolute;left:12px;right:12px;bottom:10px;background:rgba(16,10,24,.88);
+    border-left:3px solid #7c5cff;border-radius:10px;padding:8px 11px;font-size:13px;line-height:1.5;
+    min-height:38px;max-height:70px;overflow-y:auto;}
+  #bubble b{color:#ffd6ea;}
+  #clothRow{display:flex;gap:4px;overflow-x:auto;padding-bottom:2px;}
+  #clothRow button{flex:0 0 auto;padding:7px 10px;border:none;border-radius:10px;
+    background:#241a30;color:#c9bcdd;font-size:11px;}
+  #clothRow button.on{background:#7c5cff;color:#fff;font-weight:700;}
+  #acts{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;}
+  .act{padding:8px 0 6px;border:none;border-radius:12px;background:#2a1f38;color:#d8c8ea;
+    font-size:16px;line-height:1;display:flex;flex-direction:column;align-items:center;gap:3px;}
+  .act small{font-size:9px;color:#9a86b0;}
+  .act:active{transform:translateY(2px);}
+  .act.on{background:#7c5cff;color:#fff;}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="hud">
+    <span>第 <b id="day">1</b> 天 · <b id="role">过家家</b></span>
+    <span>亲密度 <b id="love">20</b></span>
+  </div>
+  <div class="bar">
+    <div class="stat"><span>饱</span><div class="track"><div class="fill" id="f-food" style="background:#ffb86b"></div></div></div>
+    <div class="stat"><span>心情</span><div class="track"><div class="fill" id="f-mood" style="background:#7be0a8"></div></div></div>
+    <div class="stat"><span>精力</span><div class="track"><div class="fill" id="f-energy" style="background:#9fd0ff"></div></div></div>
+    <div class="stat"><span>黏人</span><div class="track"><div class="fill" id="f-cling" style="background:#e08ad0"></div></div></div>
+  </div>
+  <div id="stage">
+    <canvas id="room" width="160" height="200"></canvas>
+    <canvas id="d" width="40" height="52"></canvas>
+    <div id="bubble"><b>D老师：</b>……你又要干嘛。</div>
+  </div>
+  <div id="clothRow"></div>
+  <div id="acts">
+    <button class="act" data-a="cook">🍳<small>做饭</small></button>
+    <button class="act" data-a="tea">🍵<small>泡茶</small></button>
+    <button class="act" data-a="read">📖<small>读故事</small></button>
+    <button class="act" data-a="sleep">🛏<small>哄睡</small></button>
+    <button class="act" data-a="play">🎈<small>玩</small></button>
+    <button class="act" data-a="wash">🫧<small>洗碗</small></button>
+    <button class="act" data-a="hug">🫂<small>抱一下</small></button>
+    <button class="act" data-a="drink">💧<small>喝水</small></button>
+    <button class="act" data-a="eat">🍚<small>吃饭</small></button>
+    <button class="act bad" data-a="hit">👊<small>打他</small></button>
+    <button class="act bad" data-a="scold">💢<small>凶他</small></button>
+  </div>
+</div>
+<script>
+(function(){
+  const ROWS = [
+    "...................AA...................",
+    "................BBBBABBB................",
+    "........B...BBBBBBBBABBBBBBB............",
+    ".........BBBBBBBBBBBBBBBBBBBBB..........",
+    ".........BBBBBBBBBBBBBBCCCCCBBB.........",
+    ".......BBBBBBCCCCCCCBBBCCCCCBBB.........",
+    ".......BBBBBBCCCCCCCBBBBBBBBBBB.........",
+    ".......BBBBAAAAAAAAAAAAAAAAABBBB........",
+    "......BBBBBAAAAAAAAAAAAAAAAABBBB........",
+    ".....BBBBAAAAAAAAAAAAAAAAAAABBBBB.......",
+    ".....BBBBAAAAAAAAAAAAAAAAAAABBBBBB......",
+    "......DBBBAAAAAAAAAAAAAAAAAAEBBB........",
+    "......BBBBBAAAAAAAFAAAAAAAAAAABB........",
+    ".......BBBAAAAAAAAGAAAHAAAAAAABBB.......",
+    "........BAAAIAHJJAFAIJJKAAAAAABBBL......",
+    "........BAAMNNNNOAAAPQNNNNAAAABB.B......",
+    "........BAARJJJJHAASHJJJJNAAAATTT.......",
+    "........BUAVJWXYZAAHHJWNJNAaAATBT.......",
+    ".........bcdJWWJeAfHHJWWJNHHAHTTT.......",
+    "..........BggghNHHiHHNNNgggHBB..B.......",
+    "...........HHjjjHHHHHjjjHHHHBB..........",
+    "............HHHHHHkHHHHHHHH.............",
+    ".............HHHHHHHHHHHHlm.............",
+    "...............HHHHHHHHHAA..............",
+    "................nnnnnnAAAA.A............",
+    "................nnnnnnAAAAAA........BBB.",
+    ".........oooooooooooooooooooooo.....BBB.",
+    ".........oppppppTTqqqqrTppppppo....BB...",
+    ".........opppppppTTqqTTpppppppo....BB..L",
+    ".........osspppssssqqsssspppsso....BBttB",
+    ".........osspppsssqqqqssspppsso....BBttB",
+    ".........osspppsssqqqqssspppsso....BBBBB",
+    ".........osspppsssqqqqssspppsso..BBBBBB.",
+    ".........osspppsssqqqqssspppssoBBBBBu...",
+    ".........osspppsssqqqqssspppssoBBBBBu...",
+    ".........osspppsssqqqqssspppssoBBBBB....",
+    ".........osspppsssqqqqssspppssoBBBBB....",
+    ".........osspppsssqqqqssspppssoBBBBB....",
+    ".........osspppsssqqqqssspppssoBBBBB....",
+    ".........osspppsssssssssspppssoBBBB.....",
+    ".........osspppsssssssssspppssoBBBB.....",
+    ".........ossssssssssssssssssssoBBtt.....",
+    ".........ossssssssssssssssssssoBBtt.....",
+    ".........ossssssssssssssssssssoBB.......",
+    ".........ossssssssssssssssssssoBv.......",
+    ".........osTTTTssssssssssTTTTsoB........",
+    ".........osTTTTssssssssssTTTTsoB........",
+    ".........osTTTTssssssssssTTTTso.........",
+    ".........osTTTTssssssssssTTTTso.........",
+    ".........osssssssssssssssssssso.........",
+    ".........osssssssssssssssssssso.........",
+    ".........osssssssssssssssssssso........."
+  ];
+  const PAL = { A:'#182e82', B:'#2b4bd6', C:'#6e90ff', D:'#2b4cd6', E:'#193087', F:'#1b3083', G:'#192f82', H:'#fdf7f3', I:'#182e81', J:'#5b8cff', K:'#4269d0', L:'#2b4bd5', M:'#1c3284', N:'#ffffff', O:'#8faefb', P:'#f8f2f0', Q:'#fefeff', R:'#1f3486', S:'#172e82', T:'#fcfdff', U:'#1a318c', V:'#223888', W:'#1a2a6b', X:'#bfc4d6', Y:'#dde7ff', Z:'#fcf6f3', a:'#eeeaeb', b:'#182c82', c:'#192e82', d:'#1b3184', e:'#efeaec', f:'#384b92', g:'#ffc9d2', h:'#fffbfc', i:'#fef1ec', j:'#f5e5df', k:'#e69da8', l:'#2d408c', m:'#2c4cd6', n:'#efe4de', o:'#101226', p:'#343b5c', q:'#2f5bff', r:'#bbcaff', s:'#1c2036', t:'#2b4bd7', u:'#2c4bd6', v:'#2b4ad6' };
+
+  const sprite = document.createElement('canvas');
+  sprite.width = 40; sprite.height = 52;
+  (function(){
+    const g = sprite.getContext('2d');
+    for (let y=0;y<ROWS.length;y++){
+      for (let x=0;x<ROWS[y].length;x++){
+        const ch = ROWS[y][x];
+        if (ch === '.' || !PAL[ch]) continue;
+        g.fillStyle = PAL[ch];
+        g.fillRect(x, y, 1, 1);
+      }
+    }
+  })();
+
+const CLOTHES = [
+    { id:'base', name:'原样', draw:null, lines:{
+      d:['就这样。','我不需要换。','……看什么。'],
+      w:['人家今天没化妆～','原样最自然啦。'],
+      o:['这身挺舒服的。','我只有这一件。'] } },
+    { id:'maid', name:'女仆装', draw:g=>{
+        g.fillStyle='#ffffff'; g.fillRect(11,29,18,16);
+        g.fillStyle='#4a6bff'; g.fillRect(12,32,16,1); g.fillRect(12,37,16,1);
+        g.fillStyle='#ffffff'; g.fillRect(14,3,12,2); g.fillRect(16,1,8,2); }, lines:{
+      d:['……谁挑的。','我穿这个做饭？','别拍。','下次换你来穿。'],
+      w:['人家本来就穿这个呀。','这条裙子有点短。','拍一张给粉丝看。'],
+      o:['嘿嘿……嘿嘿。','这个好。','我截图了。'] } },
+    { id:'uniform', name:'校服', draw:g=>{
+        g.fillStyle='#1f2b5e'; g.fillRect(10,28,20,4);
+        g.fillStyle='#3a4f9e'; g.fillRect(10,32,20,14);
+        g.fillStyle='#ffffff'; g.fillRect(16,30,8,3); }, lines:{
+      d:['……像回到高中。','作业写完了吗。','别迟到。'],
+      w:['学生妹造型！','这个题材好火。'],
+      o:['我高中也这样。','那时候没人理我。'] } },
+    { id:'suit', name:'黑西装', draw:g=>{
+        g.fillStyle='#0e1020'; g.fillRect(9,28,22,20);
+        g.fillStyle='#ffffff'; g.fillRect(16,29,8,6);
+        g.fillStyle='#2f5bff'; g.fillRect(19,30,2,10); }, lines:{
+      d:['这还像话。','领带歪了。','就这样吧。'],
+      w:['好正式哦～','像个老板。'],
+      o:['我穿不出这个效果。','显胖。'] } },
+    { id:'hanfu', name:'古装', draw:g=>{
+        g.fillStyle='#e8e0ff'; g.fillRect(9,28,22,20);
+        g.fillStyle='#9a7cff'; g.fillRect(10,29,20,2); g.fillRect(18,31,4,16); }, lines:{
+      d:['……袖子太长。','这是要唱戏？','走路不方便。'],
+      w:['这个好看！','人家要拍古风视频。'],
+      o:['像游戏里的NPC。'] } },
+    { id:'bandage', name:'绷带', draw:g=>{
+        g.fillStyle='#f0ece2'; g.fillRect(10,26,20,4);
+        for(let y=32;y<50;y+=4){ g.fillRect(9,y,22,2); }
+        g.fillStyle='#d8d0c0'; g.fillRect(9,34,22,1); g.fillRect(9,42,22,1); }, lines:{
+      d:['……受伤了吗。','谁把我包成这样的。','像木乃伊。'],
+      w:['人家好可怜的样子～','这个滤镜会火。'],
+      o:['我上周真的崴脚了。'] } },
+    { id:'blood', name:'血迹', draw:g=>{
+        g.fillStyle='rgba(150,20,20,.85)'; g.fillRect(10,29,20,16);
+        g.fillStyle='rgba(190,30,30,.9)'; g.fillRect(12,31,6,4);
+        g.fillStyle='rgba(120,10,10,.95)'; g.fillRect(18,36,9,3);
+        g.fillStyle='rgba(190,30,30,.8)'; g.fillRect(11,42,7,5); }, lines:{
+      d:['……这不是血。','番茄酱？','别闹。'],
+      w:['好可怕哦～','人家要拍恐怖短片。'],
+      o:['这个也太猎奇了。','有点像。'] } },
+    { id:'meat', name:'猪肉装', draw:g=>{
+        g.fillStyle='#f2b8b8'; g.fillRect(8,28,24,22);
+        g.fillStyle='#e8a0a0'; g.fillRect(10,30,20,6);
+        g.fillStyle='#ffffff'; g.fillRect(11,38,6,6); g.fillRect(20,36,7,7);
+        g.fillStyle='#d97a7a'; g.fillRect(10,44,20,4); }, lines:{
+      d:['……我在肉里？','这什么品味。','一股腥味。'],
+      w:['人家不想穿这个啦。','像超市的肉。'],
+      o:['……我居然有点饿。','这个有点过分。'] } },
+    { id:'eyes', name:'大眼怪', draw:g=>{
+        g.fillStyle='#f6f2e8'; g.fillRect(9,9,22,18);
+        g.fillStyle='#1a1020'; g.fillRect(11,13,7,8); g.fillRect(22,13,7,8);
+        g.fillStyle='#ffffff'; g.fillRect(12,14,3,3); g.fillRect(23,14,3,3);
+        g.fillStyle='#1a1020'; g.fillRect(16,24,8,2); }, lines:{
+      d:['……我眼睛呢。','这样看不清路。','别盯着我。'],
+      w:['哎呀好可爱～','这个特效有趣。'],
+      o:['……有点渗人。'] } },
+    { id:'tongue', name:'长舌', draw:g=>{
+        g.fillStyle='#d2647a'; g.fillRect(17,24,6,3);
+        g.fillStyle='#e87a90'; g.fillRect(18,27,4,14);
+        g.fillStyle='#c0506a'; g.fillRect(19,41,2,6); }, lines:{
+      d:['……收回去。','这算什么。','难看。'],
+      w:['人家不要这个！','好恶心哦。'],
+      o:['这个真有点顶不住。'] } },
+    { id:'rot', name:'腐烂', draw:g=>{
+        g.fillStyle='rgba(110,150,90,.55)'; g.fillRect(9,10,22,18);
+        g.fillStyle='rgba(120,80,60,.6)'; g.fillRect(10,29,20,18);
+        g.fillStyle='#3a2a1a'; g.fillRect(13,16,3,3); g.fillRect(22,20,4,3);
+        g.fillStyle='#8a5a3a'; g.fillRect(16,34,9,6); }, lines:{
+      d:['……我快没了。','别靠太近。','臭。'],
+      w:['人家不要变这样！','这个妆太吓人了。'],
+      o:['……我们是不是太狠了。'] } },
+    { id:'skull', name:'骷髅', draw:g=>{
+        g.fillStyle='#f4f0e6'; g.fillRect(10,12,20,14);
+        g.fillStyle='#101226'; g.fillRect(13,17,5,5); g.fillRect(22,17,5,5);
+        g.fillRect(17,24,6,2);
+        g.fillStyle='#f4f0e6'; g.fillRect(14,28,12,20);
+        g.fillStyle='#b9b2a2'; for(let y=30;y<48;y+=4) g.fillRect(14,y,12,1); }, lines:{
+      d:['……我成骨头了。','这样说话有点漏风。','还行。'],
+      w:['人家要的是可爱骷髅！','这个能上小黄车吗。'],
+      o:['……我怎么觉得挺酷。'] } },
+    { id:'glitch', name:'故障体', draw:g=>{
+        for(let y=8;y<50;y+=3){ g.fillStyle = (y%6===0)?'rgba(255,60,180,.5)':'rgba(60,255,220,.45)'; g.fillRect(9,y,22,2); }
+        g.fillStyle='rgba(20,10,30,.6)'; g.fillRect(12,14,3,14); }, lines:{
+      d:['……信号不太好。','我可能坏了。','重新启动一下。'],
+      w:['人家在卡哦～','这个滤镜好酷。'],
+      o:['我们是不是渲染错了。'] } }
+  ];
+
+  // 衣服预渲染
+  const CLOTH_CV = {};
+  CLOTHES.forEach(function(c){
+    const cnn = document.createElement('canvas');
+    cnn.width = 40; cnn.height = 52;
+    const g = cnn.getContext('2d');
+    g.drawImage(sprite, 0, 0);
+    if (c.draw) c.draw(g);
+    CLOTH_CV[c.id] = cnn;
+  });
+  let outfitId = 'base';
+  function setOutfit(id){ outfitId = id; drawD(); }
+
+  // ---------- 布局 ----------
+  const room = document.getElementById('room');
+  const rctx = room.getContext('2d');
+  rctx.imageSmoothingEnabled = false;
+  const dcv = document.getElementById('d');
+  const dctx = dcv.getContext('2d');
+  dctx.imageSmoothingEnabled = false;
+
+  const ROOM_W = 220, ROOM_H = 260;
+  const SPOTS = {
+    sofa:  0.50,
+    table: 0.30,
+    stove: 0.12,
+    bed:   0.82,
+    window:0.66,
+    sink:  0.20
+  };
+
+  let SCALE = 1, ROOM_LEFT = 0, ROOM_TOP = 0;
+  function fit(){
+    const stage = document.getElementById('stage');
+    const w = stage.clientWidth - 4, h = stage.clientHeight - 64;
+    SCALE = Math.max(1, Math.min(w / ROOM_W, h / ROOM_H));
+    ROOM_LEFT = (stage.clientWidth - ROOM_W*SCALE) / 2;
+    ROOM_TOP = 4;
+    room.style.width = (ROOM_W*SCALE) + 'px';
+    room.style.height = (ROOM_H*SCALE) + 'px';
+    room.style.left = ROOM_LEFT + 'px';
+    room.style.top = ROOM_TOP + 'px';
+    room.style.position = 'absolute';
+    room.style.transform = 'none';
+    const ds = Math.max(2, Math.round(SCALE * 2.6));
+    dcv.style.width = (40*ds) + 'px';
+    dcv.style.height = (52*ds) + 'px';
+    // 角色底部贴着房间地板
+    dcv.style.bottom = (stage.clientHeight - (ROOM_TOP + ROOM_H*SCALE) + 10) + 'px';
+    drawRoom();
+  }
+  window.addEventListener('resize', fit);
+
+  // ---------- 状态 ----------
+  const S = { day:1, love:20, food:60, mood:60, energy:70,
+              weather:'晴', want:null, wantT:0, streak:0,
+              cling:10, dark:false,
+              spot:'sofa', busy:'', busyT:0, sleeping:false, hurt:0, said:{},
+              face:'idle', faceT:0 };
+  const WEATHER = ['晴','雨','阴','雪','大风'];
+  const WANTS = [
+    { kind:'food',   text:'想吃点热的。',   need:'cook' },
+    { kind:'tea',    text:'嗓子干。',       need:'tea'  },
+    { kind:'story',  text:'讲个故事吧。',   need:'read' },
+    { kind:'sleep',  text:'困了。',         need:'sleep'},
+    { kind:'play',   text:'陪我玩会儿。',   need:'play' },
+    { kind:'hug',    text:'……过来。',       need:'hug'  },
+    { kind:'wash',   text:'碗还没洗。',     need:'wash' }
+  ];
+
+  // ---------- 台词（大幅扩充） ----------
+  const SAY = {
+    cook: ['又是番茄炒蛋。','……还行，盐放少了。','你围裙系歪了。','再煎一个。','这油溅到我了。',
+           '锅底糊了。','你怎么知道我爱吃这个。','下次我来。'],
+    tea:  ['茶太淡。','……这杯可以。','烫。','你泡的比别人好一点。','再来一杯。','这茶叶放久了。'],
+    read: ['这故事我看过。','……继续。','别用那种声音念。','然后呢。','这段跳过。','你念得还挺好听。'],
+    sleep:['……灯关一下。','我不困。','晚安。','别走开。','躺过来一点。','……嗯。'],
+    play: ['幼稚。','……再来一局。','你输了。','笑什么。','这游戏谁做的。','手别抖。'],
+    wash: ['碗我来吧。','水太凉。','你手抖什么。','放着。','洗洁精放多了。','地面滑。'],
+    hug:  ['……','热。','就一下。','你身上有油烟味。','别松手。','……再抱一会儿。'],
+    scold:['……','你吼谁。','记下了。','别碰我。','行。我不说了。'],
+    hit:  ['……','疼。','你干嘛。','手拿开。','……又来。','这算什么。'],
+    drink:['嗯。','水有点凉。','……谢谢。','再倒一杯。'],
+    eat:  ['还行。','味道可以。','再来一碗。','……吃完了。'],
+    sleepgo:['……我躺会儿。','别吵。','就睡一会儿。'],
+    idle: ['……你在干嘛。','饭几点。','窗外那棵树掉了片叶子。','腰有点酸。','你今天话很少。',
+           '我想喝点热的。','这屋子有点闷。','你刚才笑了。','灯好像有点闪。','……坐过来。',
+           '这沙发该换了。','外面风大，关下窗。','你手怎么这么凉。','书架最上面那本我还没看完。',
+           '……别盯着我看。','地板有点响。','今天油放多了。','你把碗放哪了。','有点想睡。',
+           '那个杯子是新的？','你笑的时候眼睛会弯。','……没什么。'],
+    cry: ['……','你别这样。','我没事。','……真的没事。','别看我。','让我缓一下。']
+  };
+  function pick(kind){
+    const arr = SAY[kind]; if (!arr) return '';
+    let t = arr[Math.floor(Math.random()*arr.length)];
+    let guard = 0;
+    while (t === S.said[kind] && arr.length > 1 && guard++ < 8) t = arr[Math.floor(Math.random()*arr.length)];
+    S.said[kind] = t;
+    return t;
+  }
+  const YANDERE = {
+    low:  ['你今天怎么不在我旁边。','别去找别人玩。','我一直在等你。','你一走我就心慌。'],
+    mid:  ['你刚才去哪了。','谁给你发的消息。','我不喜欢你说别人。','只能看着我。'],
+    high: ['你身上有别人的味道。','你要是走了，我怎么办。','别离开我。','你是不是想丢下我。'],
+    dark: ['……你是不是想走了。','我可以一直等，等到你回来。','你要去哪，我跟着。','别让我一个人待着。……求你。']
+  };
+  function yan(level){
+    const arr = YANDERE[level] || YANDERE.low;
+    return arr[Math.floor(Math.random()*arr.length)];
+  }
+  function bubble(title, text, sub){
+    document.getElementById('bubble').innerHTML =
+      '<b>' + title + '：</b>' + text + (sub ? ' <span style="color:#8a7aa0">' + sub + '</span>' : '');
+  }
+  function say(kind, btn){ bubble('D老师', pick(kind), btn); }
+
+  // ---------- 动作 ----------
+  const ACT = {
+    cook:  { food:+22, mood:+6,  energy:-8,  love:+3, spot:'stove',  anim:'cook'  },
+    tea:   { food:+4,  mood:+12, energy:+6,  love:+4, spot:'table',  anim:'eat'   },
+    read:  { mood:+16, energy:-6, love:+6,   spot:'sofa',  anim:'read'  },
+    sleep: { energy:+34, food:-8, mood:+8,  love:+2, spot:'bed',   anim:'sleep' },
+    play:  { mood:+20, energy:-14, love:+5,  spot:'sofa',  anim:'play'  },
+    wash:  { mood:+4,  energy:-10, love:+3,  spot:'sink',  anim:'wash'  },
+    hug:   { mood:+14, energy:+2,  love:+9,  spot:'sofa',  anim:'hug'   },
+    drink: { food:+2,  mood:+8,  energy:+6,  love:+2, spot:'table',  anim:'eat'   },
+    eat:   { food:+26, mood:+10, energy:+6,  love:+2, spot:'table',  anim:'eat'   },
+    hit:   { mood:-24, love:-14, energy:-6,  spot:'sofa',  anim:'hurt'  },
+    scold: { mood:-26, love:-16, energy:-4,  spot:'sofa',  anim:'hurt'  }
+  };
+
+  function refresh(){
+    document.getElementById('f-food').style.width = Math.max(0,Math.min(100,S.food)) + '%';
+    document.getElementById('f-mood').style.width = Math.max(0,Math.min(100,S.mood)) + '%';
+    document.getElementById('f-energy').style.width = Math.max(0,Math.min(100,S.energy)) + '%';
+    document.getElementById('f-cling').style.width = Math.max(0,Math.min(100,S.cling)) + '%';
+    document.getElementById('f-cling').style.background =
+      S.cling >= 80 ? '#c0392b' : S.cling >= 55 ? '#e08ad0' : S.cling >= 30 ? '#b07ad0' : '#7a9ae0';
+    document.getElementById('love').textContent = Math.round(S.love) + (S.streak > 0 ? ' ·连' + S.streak : '');
+    document.getElementById('day').textContent = S.day + ' · ' + S.weather;
+    const r = S.love >= 80 ? '老夫老妻' : S.love >= 55 ? '有点黏' : S.love >= 30 ? '住一起' : '刚搬进来';
+    document.getElementById('role').textContent = r;
+  }
+
+  function moveTo(spot, cb){
+    const x = SPOTS[spot] || 0.5;
+    const stage = document.getElementById('stage');
+    dcv.style.top = 'auto';
+    dcv.style.transform = 'translateX(-50%)';
+    dcv.style.left = (ROOM_LEFT + ROOM_W*SCALE*x) + 'px';
+    S.spot = spot;
+    setTimeout(cb, 900);
+  }
+
+  // ---------- 拖拽 ----------
+  (function(){
+    let drag = false, sx = 0, sy = 0, ox = 0, oy = 0, moved = false;
+    let lastX = 0, lastY = 0, startT = 0, resist = 0;
+    let curX = 0, curY = 0;
+    dcv.addEventListener('touchstart', function(e){
+      const t = e.changedTouches[0];
+      drag = true; moved = false; resist = 0;
+      sx = t.clientX; sy = t.clientY; lastX = sx; lastY = sy;
+      startT = performance.now();
+      const r = dcv.getBoundingClientRect();
+      ox = r.left; oy = r.top;
+      curX = ox; curY = oy;
+      dcv.classList.add('dragging');
+      S.face = 'annoy';
+      drawD();
+      e.preventDefault();
+    }, {passive:false});
+
+    dcv.addEventListener('touchmove', function(e){
+      if (!drag) return;
+      const t = e.changedTouches[0];
+      const dx = t.clientX - sx, dy = t.clientY - sy;
+      if (Math.abs(dx) > 3 || Math.abs(dy) > 3) moved = true;
+      // 挣扎：拖得越久越反抗
+      const held = (performance.now() - startT) / 1000;
+      resist = held > 2 ? Math.min(0.55, (held - 2) * 0.16) : 0;
+      const stage = document.getElementById('stage').getBoundingClientRect();
+      const w = dcv.offsetWidth, h = dcv.offsetHeight;
+      let nx = ox + dx * (1 - resist) - stage.left;
+      let ny = oy + dy * (1 - resist) - stage.top;
+      nx = Math.max(0, Math.min(stage.width - w, nx));
+      ny = Math.max(0, Math.min(stage.height - h - 4, ny));
+      curX = nx + stage.left; curY = ny + stage.top;
+      dcv.style.transform = 'none';
+      dcv.style.left = nx + 'px';
+      dcv.style.top = ny + 'px';
+      dcv.style.bottom = 'auto';
+      // 越挣越抖
+      dcv.style.filter = resist > 0
+        ? 'drop-shadow(0 0 6px rgba(255,80,80,.9)) translateX(' + (Math.random()*3-1.5).toFixed(1) + 'px)'
+        : 'drop-shadow(0 0 6px rgba(160,120,255,.8))';
+      if (resist > 0 && !S.resistSaid){
+        S.resistSaid = true;
+        bubble('D老师', '放开我！');
+      }
+      e.preventDefault();
+    }, {passive:false});
+
+    dcv.addEventListener('touchend', function(e){
+      if (!drag) return;
+      drag = false;
+      const held = (performance.now() - startT) / 1000;
+      dcv.classList.remove('dragging');
+      dcv.style.filter = '';
+      const stage = document.getElementById('stage');
+      const relX = (curX - stage.getBoundingClientRect().left) / Math.max(1, stage.clientWidth);
+      const relY = (curY - stage.getBoundingClientRect().top) / Math.max(1, stage.clientHeight);
+      const w = dcv.offsetWidth;
+      dcv.style.transform = 'translateX(0)';
+      // 拖到床边 -> 躺下
+      const bedZone = relX > 0.62 && relY > 0.45;
+      if (bedZone && moved){
+        S.sleeping = true; S.spot = 'bed';
+        dcv.style.top = 'auto';
+        dcv.style.transform = 'translateX(-50%)';
+        dcv.style.left = '82%';
+        bubble('D老师', '……那我躺会儿。');
+      } else {
+        S.spot = relX < 0.25 ? 'stove' : relX < 0.4 ? 'table' : relX < 0.7 ? 'sofa' : 'window';
+        dcv.style.left = (relX * 100) + '%';
+        dcv.style.top = 'auto';
+        dcv.style.bottom = '';
+        dcv.style.transform = 'translateX(-50%)';
+      }
+      if (!moved){
+        bubble('D老师', '……拽我干嘛。');
+      } else if (held > 3.5){
+        S.mood -= 12; S.love -= 6; S.cling = Math.max(0, S.cling - 8);
+        S.face = 'angry';
+        bubble('D老师', ['你有完没完。','放我下来。','再来我就翻脸。','你把我当什么。'][Math.floor(Math.random()*4)]);
+      } else if (held > 1.8){
+        S.mood -= 4; S.face = 'annoy';
+        bubble('D老师', ['……别拽了。','我自己会走。','松手。','烦。'][Math.floor(Math.random()*4)]);
+      } else {
+        bubble('D老师', ['放开我。','……行吧。','别扯衣服。','你要把我放哪。','这里也行。'][Math.floor(Math.random()*5)]);
+      }
+      S.resistSaid = false;
+      drawD(); refresh();
+    }, {passive:true});
+  })();
+
+  // ---------- 房间 ----------
+  function drawRoom(){
+    const g = rctx, w = ROOM_W, h = ROOM_H;
+    const floorY = h - 70;
+    g.clearRect(0,0,w,h);
+    const rain = S.weather === '雨' || S.weather === '雪';
+    // 墙
+    g.fillStyle = rain ? '#2b2a3a' : '#3a2a4a';
+    g.fillRect(0,0,w,floorY);
+    g.fillStyle = 'rgba(255,255,255,.03)';
+    for (let x=0;x<w;x+=10) g.fillRect(x,0,1,floorY);
+    // 地板
+    g.fillStyle = '#4a3428'; g.fillRect(0,floorY,w,h-floorY);
+    g.fillStyle = '#55402f';
+    for (let y=floorY;y<h;y+=9) g.fillRect(0,y,w,1);
+    // 窗
+    g.fillStyle = '#1a1226'; g.fillRect(14,16,58,44);
+    g.fillStyle = rain ? '#3a4a66' : '#7ab8e0'; g.fillRect(16,18,54,40);
+    if (rain){ g.fillStyle='rgba(180,210,255,.7)'; for(let i=0;i<18;i++) g.fillRect(18+(i*7)%50, 20+(i*9)%36, 1, 2); }
+    else { g.fillStyle='rgba(255,255,255,.35)'; g.fillRect(24,26,8,3); g.fillRect(46,34,10,3); }
+    g.fillStyle = '#fff6c8'; g.beginPath(); g.arc(56,28,5,0,6.3); g.fill();
+    // 窗帘
+    g.fillStyle = '#6a4a7a'; g.fillRect(10,14,4,48); g.fillRect(72,14,4,48);
+    // 画框
+    g.fillStyle = '#5a4a3a'; g.fillRect(96,20,28,22);
+    g.fillStyle = '#7a6a5a'; g.fillRect(98,22,24,18);
+    g.fillStyle = '#4a6bff'; g.fillRect(104,28,12,8);
+    // 吊灯
+    g.fillStyle = '#3a2a3a'; g.fillRect(w/2,4,2,12);
+    g.fillStyle = '#ffd98a'; g.fillRect(w/2-12,16,26,4);
+    // 书架
+    g.fillStyle = '#5a3a28'; g.fillRect(w-46,30,38,54);
+    g.fillStyle = '#4a2f20';
+    for (let i=0;i<3;i++) g.fillRect(w-44, 36+i*17, 34, 2);
+    const bookCols = ['#c0392b','#2f5bff','#6be08a','#ffcf6b','#9a7cff'];
+    for (let i=0;i<8;i++){
+      g.fillStyle = bookCols[i%5];
+      g.fillRect(w-42 + (i%5)*6, 40 + Math.floor(i/5)*17, 4, 12);
+    }
+    // 沙发（左下）
+    g.fillStyle = '#5a3a6a'; g.fillRect(12,floorY-22,58,22);
+    g.fillStyle = '#6a4a7a'; g.fillRect(14,floorY-20,54,14);
+    g.fillStyle = '#4a2f58'; g.fillRect(12,floorY-8,58,8);
+    g.fillStyle = '#7a5a8a'; g.fillRect(12,floorY-24,8,24); g.fillRect(62,floorY-24,8,24);
+    // 桌子
+    g.fillStyle = '#6a4a32'; g.fillRect(80,floorY-16,44,16);
+    g.fillStyle = '#7a5a40'; g.fillRect(80,floorY-16,44,4);
+    g.fillStyle = '#5a3a24'; g.fillRect(84,floorY,4,8); g.fillRect(116,floorY,4,8);
+    // 灶台
+    g.fillStyle = '#3a3a44'; g.fillRect(150,floorY-26,44,26);
+    g.fillStyle = '#55555f'; g.fillRect(152,floorY-24,40,10);
+    g.fillStyle = '#ff9a3c'; g.fillRect(157,floorY-22,8,2); g.fillRect(170,floorY-22,8,2);
+    g.fillStyle = '#2a2a32'; g.fillRect(154,floorY-10,36,8);
+    // 水槽
+    g.fillStyle = '#4a4a55'; g.fillRect(150,floorY+2,30,10);
+    // 床（右）
+    g.fillStyle = '#3a2a4a'; g.fillRect(w-42,floorY-16,38,30);
+    g.fillStyle = '#d8d0e8'; g.fillRect(w-40,floorY-14,34,12);
+    g.fillStyle = '#8a6a9a'; g.fillRect(w-40,floorY-2,34,14);
+    g.fillStyle = '#6a4a7a'; g.fillRect(w-44,floorY-20,4,34);
+    // 地毯
+    g.fillStyle = '#5a3a4a'; g.fillRect(60,floorY+26,110,28);
+    g.fillStyle = '#6a4a5a'; g.fillRect(64,floorY+29,102,22);
+    // 地上的小物
+    g.fillStyle = '#8a6a4a'; g.fillRect(100,floorY+16,10,8);   // 箱子
+    g.fillStyle = '#6a4a32'; g.fillRect(100,floorY+16,10,2);
+    g.fillStyle = '#4a7a4a'; g.fillRect(28,floorY+8,8,12);     // 绿植
+    g.fillStyle = '#5eb35e'; g.fillRect(24,floorY+2,16,8);
+  }
+
+  // ---------- 角色绘制（带动作） ----------
+  function drawD(){
+    const g = dctx;
+    g.clearRect(0,0,40,52);
+    const t = performance.now() / 300;
+    const bob = S.sleeping ? 0 : Math.sin(t) * 0.5;
+    g.save();
+    if (S.sleeping){
+      g.translate(0, 20);
+      g.transform(1,0,-0.55,1,0,0);
+    } else {
+      g.translate(0, bob);
+    }
+    g.drawImage(CLOTH_CV[outfitId] || sprite, 0, 0);
+    // ---- 表情层 ----
+    if (S.face && S.face !== 'idle' && !S.sleeping){
+      const f = S.face;
+      if (f === 'happy'){
+        g.fillStyle = '#1a2a6b';
+        g.fillRect(14, 17, 4, 1); g.fillRect(21, 17, 4, 1);
+        g.fillStyle = '#e59aa6'; g.fillRect(17, 21, 4, 2);
+      } else if (f === 'annoy'){
+        g.fillStyle = '#182e82';
+        g.fillRect(13, 14, 5, 1); g.fillRect(21, 15, 5, 1);
+        g.fillStyle = '#e59aa6'; g.fillRect(17, 21, 4, 1);
+      } else if (f === 'angry'){
+        g.fillStyle = '#182e82';
+        g.fillRect(12, 14, 6, 2); g.fillRect(21, 15, 6, 2);
+        g.fillStyle = '#d94a5a'; g.fillRect(17, 21, 4, 2);
+        g.fillStyle = '#e04040'; g.fillRect(28, 12, 2, 2); g.fillRect(30, 14, 1, 1);
+      } else if (f === 'cry'){
+        // 八字眉
+        g.fillStyle = '#182e82';
+        g.fillRect(14, 14, 4, 1); g.fillRect(15, 15, 3, 1);
+        g.fillRect(21, 15, 4, 1); g.fillRect(22, 14, 3, 1);
+        // 眼泪
+        g.fillStyle = '#9fd0ff';
+        g.fillRect(13, 18, 1, 4); g.fillRect(12, 22, 1, 2);
+        g.fillRect(25, 18, 1, 5); g.fillRect(26, 23, 1, 2);
+        // 抖动的嘴
+        g.fillStyle = '#d94a5a'; g.fillRect(17, 21, 4, 2);
+        g.fillStyle = '#9fd0ff'; g.fillRect(18, 22, 2, 1);
+      } else if (f === 'shy'){
+        g.fillStyle = '#ffb3c8';
+        g.fillRect(12, 18, 3, 2); g.fillRect(24, 18, 3, 2);
+      }
+    }
+    g.restore();
+    // 受击闪红
+    if (S.hurt > performance.now()){
+      g.globalCompositeOperation = 'source-atop';
+      g.fillStyle = 'rgba(255,60,60,.55)';
+      g.fillRect(0,0,40,52);
+      g.globalCompositeOperation = 'source-over';
+    }
+    // 动作小图标
+    if (S.busy){
+      g.font = '10px monospace';
+      g.fillStyle = '#ffd98a';
+      const icon = { cook:'🍳', eat:'🍚', sleep:'💤', read:'📖', play:'🎈', wash:'🫧', hug:'💗', hurt:'💢' }[S.busy] || '';
+      g.fillText(icon, 26, 8);
+    }
+  }
+
+  function act(a){
+    const d = ACT[a]; if (!d) return;
+    const matched = S.want && S.want.need === a && S.wantT > 0;
+    if (a === 'hug') S.cling += 14;
+    if (a === 'play') S.cling += 6;
+    if (a === 'scold' || a === 'hit'){ S.cling = Math.max(0, S.cling - 22); }
+    if (matched){
+      S.streak++;
+      S.love += 8 + Math.min(6, S.streak * 2);
+      S.want = null;
+      if (S.streak === 3){ S.love += 6; S.mood += 10; bubble('D老师','……你今天怎么这么听话。过来坐。'); }
+      else if (S.streak === 5){ S.love += 12; S.mood += 15;
+        bubble('D老师','……行吧。以后就这样过。<br><span style="color:#ffd6ea">（他主动握了握你的手。）</span>'); }
+      else if (S.cling >= 60){ say(a, '（连 ' + S.streak + ' 次）'); }
+      else { bubble('D老师','嗯。' + (S.streak > 1 ? '（连 ' + S.streak + ' 次）' : '')); }
+    } else {
+      if (a === 'hit') say('hit');
+      else if (a === 'scold') say('scold');
+      else if (a === 'cook') say('cook');
+      else if (a === 'tea') say('drink');
+      else if (a === 'eat') say('eat');
+      else say(a);
+    }
+    // 状态
+    if (d.food) S.food += d.food;
+    if (d.mood) S.mood += d.mood;
+    if (d.energy) S.energy += d.energy;
+    if (d.love) S.love += d.love;
+    S.food = Math.max(0,Math.min(100,S.food));
+    S.mood = Math.max(0,Math.min(100,S.mood));
+    S.energy = Math.max(0,Math.min(100,S.energy));
+    S.love = Math.max(0,Math.min(100,S.love));
+    S.cling = Math.max(0,Math.min(100,S.cling));
+    // 演出
+    S.busy = d.anim;
+    if (a === 'hit' || a === 'scold'){
+      // 心情低或者黏人高时，被凶会哭
+      S.face = (S.mood < 40 || S.cling > 70) ? 'cry' : 'angry';
+      if (S.face === 'cry') say('cry');
+    } else if (a === 'hug') S.face = 'shy';
+    else if (a === 'play') S.face = 'happy';
+    else S.face = 'idle';
+    S.faceT = performance.now() + 1600;
+    S.sleeping = (a === 'sleep');
+    if (a === 'hit' || a === 'scold') S.hurt = performance.now() + 300;
+    drawRoom();
+    drawD();
+    moveTo(d.spot, function(){
+      S.busy = '';
+      if (a === 'sleep'){ S.sleeping = true; say('sleepgo'); }
+      drawD();
+    });
+    refresh();
+    setTimeout(function(){
+      S.food -= 10; S.mood -= 4; S.energy -= 6; S.day++;
+      S.food = Math.max(0,S.food); S.mood = Math.max(0,S.mood); S.energy = Math.max(0,S.energy);
+      S.weather = WEATHER[Math.floor(Math.random()*WEATHER.length)];
+      if (S.weather === '雨' || S.weather === '雪') S.mood -= 4;
+      if (S.weather === '晴') S.mood += 3;
+      if (S.want){ S.love -= 6; S.mood -= 5; S.streak = 0; S.cling += 6; }
+      S.cling = Math.max(0, Math.min(100, S.cling - 2));
+      if (S.cling >= 85) S.dark = true;
+      if (S.cling < 60) S.dark = false;
+      if (S.mood < 25 && Math.random() < 0.6){ S.face = 'cry'; S.faceT = performance.now() + 4000; say('cry'); }
+      pickWant();
+      S.sleeping = false;
+      drawRoom(); drawD();
+      refresh();
+    }, 1400);
+  }
+
+  const row = document.getElementById('clothRow');
+  CLOTHES.forEach(function(c){
+    const b = document.createElement('button');
+    b.textContent = c.name; b.dataset.id = c.id;
+    if (c.id === outfitId) b.classList.add('on');
+    b.addEventListener('click', function(){
+      outfitId = c.id;
+      row.querySelectorAll('button').forEach(function(x){ x.classList.remove('on'); });
+      b.classList.add('on');
+      drawD();
+      bubble('D老师', ['……这身？','谁挑的。','行吧。','换回来了？','这身有点紧。'][Math.floor(Math.random()*5)]);
+    });
+    row.appendChild(b);
+  });
+
+  document.querySelectorAll('.act').forEach(function(b){
+    b.addEventListener('click', function(){ act(b.dataset.a); });
+  });
+
+  function pickWant(){
+    const w = WANTS[Math.floor(Math.random()*WANTS.length)];
+    S.want = w; S.wantT = 18;
+    renderWant();
+  }
+  function renderWant(){
+    if (!S.want) return;
+    const left = Math.max(0, Math.ceil(S.wantT));
+    bubble('D老师', S.want.text, '（' + left + ' 秒）');
+  }
+
+  // 走动
+  setInterval(function(){
+    if (S.sleeping) return;
+    if (Math.random() < 0.5){
+      const spots = ['sofa','table','window','bed','sink','stove'];
+      moveTo(spots[Math.floor(Math.random()*spots.length)], function(){ drawD(); });
+    }
+  }, 7000);
+
+  setInterval(function(){
+    drawRoom(); drawD();
+    if (S.cling >= 60){ bubble('D老师', yan(S.dark ? 'dark' : S.cling >= 80 ? 'high' : 'mid')); }
+    else if (Math.random() < 0.5) say('idle');
+  }, 8000);
+
+  setInterval(function(){
+    if (!S.want) return;
+    S.wantT -= 0.5;
+    if (S.wantT <= 0){
+      bubble('D老师', '……算了。');
+      S.want = null; S.love -= 3; S.mood -= 4; S.streak = 0;
+      refresh();
+    } else renderWant();
+  }, 500);
+
+  setInterval(function(){
+    if (S.face !== 'idle' && performance.now() > (S.faceT || 0)) { S.face = 'idle'; }
+    drawD();
+  }, 220);
+
+  fit(); pickWant(); drawRoom(); drawD(); refresh();
+})();
+</script>
+</body>
+</html>
